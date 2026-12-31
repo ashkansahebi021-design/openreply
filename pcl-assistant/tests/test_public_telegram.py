@@ -174,14 +174,16 @@ class PublicTelegramTests(unittest.TestCase):
 
 
  def test_order_menu(self):
-  from app.menu import PROJECT,OK,EDIT,BACK
+  from app.menu import PROJECT,OK,EDIT,BACK,TEST
   for uid in (200,999):
    for n,text in enumerate(['/start',PROJECT,'تیزر تبلیغاتی','۱۵ ثانیه',BACK,'۳۰ ثانیه','کافه',EDIT,'موزیک ویدئو','۶۰ ثانیه','جمعه']):
     self.message(text,n+uid,user=uid);self.drain()
    self.assertIn('پیش‌نمایش',self.c.tg[-1][1]['text'])
-   self.assertIn(OK,str(self.c.tg[-1][1]['reply_markup']))
+   button=TEST if uid==999 else OK
+   self.assertIn(button,str(self.c.tg[-1][1]['reply_markup']))
    self.assertEqual(len(self.e.store.rows('SELECT * FROM public_tickets')),int(uid==999))
-   self.message(OK,uid+11,user=uid);self.drain()
+   self.message(button,uid+11,user=uid);self.drain()
+   if uid==999:self.assertIn('رسید آزمایشی مدیر',self.c.tg[-1][1]['text'])
    self.message(OK,uid+12,user=uid);self.drain()
    self.assertEqual(len(self.e.store.rows('SELECT * FROM public_tickets')),1)
    self.assertEqual(self.ticket()['version'],1)

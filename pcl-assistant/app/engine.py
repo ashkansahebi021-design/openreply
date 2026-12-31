@@ -176,6 +176,7 @@ class Engine:
                     or m.get('chat',{}).get('type')!='private' or frm.get('is_bot')):
                     handled=not cq and self.public.receive(db,m,row['id'],SENSITIVE,RISKY_REPLY)
                     db.execute('UPDATE telegram_updates SET status=? WHERE id=?',('done' if handled else 'unauthorized',row['id']))
+                    print('TG public input', 'processed' if handled else 'ignored',flush=True)
                     count+=int(bool(handled));continue
                 if cq:
                     self.queue(db,'tg:callback:'+str(row['id']),'telegram',{'method':'answerCallbackQuery','body':{'callback_query_id':cq['id']}})
@@ -330,6 +331,9 @@ class Engine:
                 if p.get('public_answer') and status in ('failed','unknown_delivery'):
                     db.execute('UPDATE public_tickets SET status=? WHERE id=? AND version=?',(status,p['ticket_id'],p['ticket_version']))
                     self.alert(db,error or status,r['id'])
+            if r['channel']=='telegram':
+                target='admin' if str(p['body'].get('chat_id'))==self.s.owner_id else 'public'
+                print('TG delivery',target,status,flush=True)
             processed+=1
         return {'processed':processed}
 

@@ -195,6 +195,7 @@ def application(environ,start_response):
                 for rule in rules:
                     r=validate_rule(rule)
                     if not db.execute('SELECT 1 FROM rules WHERE id=?',(r['id'],)).fetchone():engine.upsert_rule(db,r)
+            print('TG public enabled',engine.s.public_telegram_enabled,'owner configured',bool(engine.s.owner_id),flush=True)
             _instance=Application(engine)
             if engine.s.telegram_token and engine.store.one("SELECT 1 FROM telegram_updates WHERE status='pending' LIMIT 1"):
                 _instance.notify_telegram()
