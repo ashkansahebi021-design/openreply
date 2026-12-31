@@ -6,13 +6,8 @@ from .events import normalize_text,keyword_matches
 from .store import Store
 from .prompt_catalog import PromptCatalog
 
-WELCOME=('سلام 👋 به Persian Creative Lab خوش اومدی.\n'
-         'کمک می‌کنیم با AI و ابزارهای خلاقانه، محتوای بهتر و حرفه‌ای‌تر بسازی.\n'
-         'اینجا می‌تونی دربارهٔ خدمات، آموزش یا سفارش پروژه پیام بدی.\n'
-         'فعلاً پاسخ‌های آماده فعال‌اند؛ سؤال‌های اختصاصی برای بررسی به تیم می‌رسند.\n'
-         'این ربات در حال حاضر چت آزاد ChatGPT نیست.\n\n'
-         '/services خدمات\n/prompts پرامپت‌های ثبت‌شده\n/tutorial درخواست آموزش\n/project درخواست پروژه\n/human گفت‌وگو با تیم\n/privacy حریم خصوصی')
-SERVICES='تمرکز Persian Creative Lab آموزش کاربردی AI و اجرای پروژه‌های تولید محتوای خلاقانه است. برای بررسی پروژهٔ خودت، نوع محتوا و هدفت را بنویس. قیمت و شرایط را تیم پس از بررسی اعلام می‌کند.'
+from .menu import route,keyboard,MAIN,WELCOME,step
+SERVICES='تمرکز Persian AI آموزش کاربردی AI و اجرای پروژه‌های تولید محتوای خلاقانه است. برای بررسی پروژهٔ خودت، نوع محتوا و هدفت را بنویس. قیمت و شرایط را تیم پس از بررسی اعلام می‌کند.'
 SERVICE_COMMANDS={'/services','/about'}
 SERVICE_PHRASES={'خدمات','درباره ما','خدمات شما چیست','چه خدماتی دارید'}
 MENUS={'/start','/help','/menu'}
@@ -21,8 +16,8 @@ OWNER_COMMANDS={'/status','/pause','/resume','/rules','/rule','/lead','/prompt',
 class PublicTelegram:
     def __init__(self,engine):self.e=engine;self.catalog=PromptCatalog(self)
 
-    def send(self,db,key,user,text,**extra):
-        self.e.queue(db,key,'telegram',{'method':'sendMessage','body':{'chat_id':user,'text':text},**extra})
+    def send(self,db,key,user,text,buttons=None,**extra):
+        self.e.queue(db,key,'telegram',{'method':'sendMessage','body':{'chat_id':user,'text':text,'reply_markup':keyboard(buttons or MAIN)},**extra})
 
     def receive(self,db,m,update_id,sensitive,risky_reply):
         e=self.e;frm=m.get('from') or {};chat=m.get('chat') or {};user=str(frm.get('id',''))
@@ -32,7 +27,7 @@ class PublicTelegram:
         if not db.execute('INSERT OR IGNORE INTO public_receipts VALUES(?,?,?)',(update_id,user,now)).rowcount:return True
         count=db.execute('SELECT COUNT(*) AS n FROM public_receipts WHERE user_id=? AND created>?',(user,now-3600)).fetchone()['n']
         burst=db.execute('SELECT COUNT(*) AS n FROM public_receipts WHERE user_id=? AND created>?',(user,now-60)).fetchone()['n']
-        if count>30 or burst>5:
+        if count>30 or burst>16 or (burst>5 and not step(db,user,m.get("text"))):
             self.send(db,f'public:limit:{user}:{int(now//3600)}',user,'تعداد پیام‌ها زیاد شده؛ لطفاً کمی بعد دوباره پیام بده.')
             return True
         if db.execute('SELECT COUNT(*) AS n FROM public_receipts WHERE created>?',(now-now%86400,)).fetchone()['n']>500:
@@ -46,6 +41,8 @@ class PublicTelegram:
         text=text.strip()
         if len(text.encode())>4000:
             self.send(db,key,user,'لطفاً پیام را کوتاه‌تر بفرست تا بتوانیم بررسی کنیم.');return True
+        handled,text=route(db,user,text,now,lambda msg,rows:self.send(db,key,user,msg,buttons=rows))
+        if handled:return True
         cmd=text.split()[0].split('@')[0]
         if cmd in OWNER_COMMANDS:
             self.send(db,key,user,'این دستور مخصوص مدیر است. برای راهنمایی /help را بفرست.');return True
@@ -78,7 +75,7 @@ class PublicTelegram:
             db.execute('INSERT INTO public_tickets(id,user_id,category,created,updated) VALUES(?,?,?,?,?)',(tid,user,category,now,now))
         db.execute("UPDATE public_users SET lead_state='awaiting approval' WHERE user_id=?",(user,))
         self.notice(db,tid)
-        self.send(db,key,user,'پیامت برای بررسی به تیم PCL رسید. اگر درخواست پروژه داری، نوع محتوا، هدف و توضیحات لازم را همین‌جا بنویس؛ جزئیات به درخواستت اضافه می‌شود.')
+        self.send(db,key,user,('✅ درخواستت ثبت شد. کد پیگیری: '+tid+'\nپاسخ تیم همین‌جا میاد.' if cmd=='/project' else 'پیامت برای بررسی به تیم Persian AI رسید. اگر درخواست پروژه داری، نوع محتوا، هدف و توضیحات لازم را همین‌جا بنویس؛ جزئیات به درخواستت اضافه می‌شود.'))
         Store.audit(db,now,'public:'+tid,'public_inquiry_received',{'category':category,'version':version})
         return True
 
@@ -87,7 +84,7 @@ class PublicTelegram:
         user=db.execute('SELECT * FROM public_users WHERE user_id=?',(t['user_id'],)).fetchone()
         rows=list(db.execute('SELECT role,text FROM public_messages WHERE user_id=? ORDER BY id DESC LIMIT 5',(t['user_id'],)))
         context='\n'.join(f"{r['role']}: {r['text'][:500]}" for r in reversed(rows))
-        text=f"PCL | مخاطب تلگرام @{user['username'] or '(بدون نام کاربری)'}\nدرخواست: {tid}\nدسته: {t['category']}\nپاسخ هوش مصنوعی تولید نشده؛ پاسخ تیم لازم است.\n\n{context}"
+        text=f"Persian AI | مخاطب تلگرام @{user['username'] or '(بدون نام کاربری)'}\nدرخواست: {tid}\nدسته: {t['category']}\nپاسخ هوش مصنوعی تولید نشده؛ پاسخ تیم لازم است.\n\n{context}"
         self.e.queue(db,f"public:notice:{tid}:{t['version']}",'telegram',{'method':'sendMessage','body':{
             'chat_id':self.e.s.owner_id,'text':text[:3900],'reply_markup':{'inline_keyboard':[[
                 {'text':'نوشتن پاسخ','callback_data':f"pubreply:{tid}:{t['version']}"},
@@ -111,6 +108,10 @@ class PublicTelegram:
     def owner_message(self,db,m,update):
         reply=m.get('reply_to_message',{}).get('message_id');text=m['text'].strip()
         if not text:return False
+        if not reply:
+            handled,_=route(db,self.e.s.owner_id,text,self.e.clock(),
+                lambda msg,rows:self.send(db,'preview:'+str(update),self.e.s.owner_id,msg,buttons=rows),True)
+            if handled:return True
         if reply:
             t=db.execute("SELECT * FROM public_tickets WHERE edit_prompt_id=? AND status='editing'",(reply,)).fetchone()
             if t:
@@ -184,3 +185,4 @@ class PublicTelegram:
         # Keep IDs, redact delivery payloads and terminal webhook payloads elsewhere.
         for row in list(db.execute("SELECT id,payload FROM outbox WHERE channel='telegram' AND status IN ('sent','blocked','failed','unknown_delivery') AND COALESCE(sent_at,started_at,0)<?",(cutoff,))):
             if row['id'].startswith('public:'):db.execute("UPDATE outbox SET payload='{}' WHERE id=?",(row['id'],))
+

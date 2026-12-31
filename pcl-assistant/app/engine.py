@@ -260,12 +260,13 @@ class Engine:
         db.execute('INSERT INTO rules(id,trigger,media_id,keyword,response,approval,active,priority) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET trigger=excluded.trigger,media_id=excluded.media_id,keyword=excluded.keyword,response=excluded.response,approval=excluded.approval,active=excluded.active,priority=excluded.priority',
                    tuple(r[k] for k in ['id','trigger','media_id','keyword','response','approval','active','priority']))
 
-    def dispatch(self):
+    def dispatch(self,telegram_only=False):
         processed=0
         for _ in range(2):
             now=self.clock()
             with self.store.transaction() as db:
-                row=db.execute("SELECT * FROM outbox WHERE status='pending' AND next_at<=? ORDER BY rowid LIMIT 1",(now,)).fetchone()
+                scope=" AND channel='telegram'" if telegram_only else ""
+                row=db.execute("SELECT * FROM outbox WHERE status='pending' AND next_at<=?"+scope+" ORDER BY rowid LIMIT 1",(now,)).fetchone()
                 if not row:break
                 r=dict(row);p=json.loads(r['payload']);e=None
                 if r['channel']=='instagram':
@@ -368,3 +369,4 @@ def validate_rule(r):
     if not isinstance(out.get('response'),str) or not out['response'].strip() or len(out['response'].encode())>1000:raise ValueError('Response exceeds 1000 UTF-8 bytes')
     if type(out['approval']) is not bool or type(out['active']) is not bool or type(out['priority']) is not int:raise ValueError('Invalid flags')
     return out
+

@@ -94,13 +94,13 @@ class PublicTelegramTests(unittest.TestCase):
   self.message('خدمات',2);self.drain()
   self.assertEqual(len(self.c.tg),sent+1)
   self.assertEqual(self.c.tg[-1][1]['chat_id'],'200')
-  self.assertIn('تمرکز Persian Creative Lab',self.c.tg[-1][1]['text'])
+  self.assertIn('تمرکز Persian AI',self.c.tg[-1][1]['text'])
   self.assertEqual(self.ticket()['version'],before['version'])
   self.assertEqual(self.ticket()['status'],'pending')
  def test_owner_can_preview_welcome_and_services(self):
   self.message('/start',1,999);self.message('خدمات',2,999);self.drain()
   self.assertIn('چت آزاد ChatGPT نیست',self.c.tg[0][1]['text'])
-  self.assertIn('تمرکز Persian Creative Lab',self.c.tg[1][1]['text'])
+  self.assertIn('تمرکز Persian AI',self.c.tg[1][1]['text'])
   self.assertEqual(self.e.store.rows('SELECT * FROM public_tickets'),[])
   self.assertEqual(self.c.calls,0)
 
@@ -171,4 +171,33 @@ class PublicTelegramTests(unittest.TestCase):
   row=self.e.store.one('SELECT text,active FROM public_prompts')
   self.assertEqual(row,{'text':'ویرایش مالک','active':0})
 
+
+
+ def test_order_menu(self):
+  from app.menu import PROJECT,OK,EDIT,BACK
+  for uid in (200,999):
+   for n,text in enumerate(['/start',PROJECT,'تیزر تبلیغاتی','۱۵ ثانیه',BACK,'۳۰ ثانیه','کافه',EDIT,'موزیک ویدئو','۶۰ ثانیه','جمعه']):
+    self.message(text,n+uid,user=uid);self.drain()
+   self.assertIn('پیش‌نمایش',self.c.tg[-1][1]['text'])
+   self.assertIn(OK,str(self.c.tg[-1][1]['reply_markup']))
+   self.assertEqual(len(self.e.store.rows('SELECT * FROM public_tickets')),int(uid==999))
+   self.message(OK,uid+11,user=uid);self.drain()
+   self.message(OK,uid+12,user=uid);self.drain()
+   self.assertEqual(len(self.e.store.rows('SELECT * FROM public_tickets')),1)
+   self.assertEqual(self.ticket()['version'],1)
+   self.assertEqual(self.ticket()['category'],'project_inquiry')
+
+ def test_webhook_without_scheduler(self):
+  from app.server import Application
+  from io import BytesIO
+  import json
+  self.s.telegram_secret='test'
+  a=Application(self.e)
+  for i,txt in enumerate(['/project','تیزر تبلیغاتی','۳۰ ثانیه','کافه','✅ ثبت درخواست']):
+   body=json.dumps(dict(update_id=i,message={'from':{'id':200},'chat':{'id':200,'type':'private'},'text':txt})).encode()
+   a({'REQUEST_METHOD':'POST','PATH_INFO':'/webhooks/telegram','CONTENT_LENGTH':str(len(body)),'wsgi.input':BytesIO(body),'HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN':'test'},lambda status,h:self.assertTrue(status.startswith('200')))
+   worker=a.worker
+   if worker:worker.join(3)
+  self.assertTrue(any('کد پیگیری' in body.get('text','') for _,body in self.c.tg))
+  self.assertTrue(any(body['chat_id']=='999' and 'کافه' in body['text'] for _,body in self.c.tg))
 if __name__=='__main__':unittest.main()

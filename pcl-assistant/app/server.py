@@ -11,7 +11,37 @@ from .events import verify_signature
 from .clients import APIError
 
 class Application:
-    def __init__(self,engine):self.engine=engine;self.dispatch_lock=threading.Lock();self.telegram_lock=threading.Lock();self.ai_check_lock=threading.Lock()
+    def __init__(self,engine):
+        self.engine=engine;self.dispatch_lock=threading.Lock();self.telegram_lock=threading.Lock();self.ai_check_lock=threading.Lock()
+        self.wake_lock=threading.Lock()
+        self.worker=None
+        self.wake=threading.Event()
+
+    def notify_telegram(self):
+        # Wake only on authenticated traffic. Do not depend on a polling scheduler.
+        with self.wake_lock:
+            self.wake.set()
+            if self.worker is None or not self.worker.is_alive():
+                self.worker=threading.Thread(target=self.drain_telegram,daemon=True)
+                self.worker.start()
+
+    def drain_telegram(self):
+        while True:
+            self.wake.clear()
+            try:
+                with self.telegram_lock:
+                    for _ in range(10):
+                        self.engine.telegram_process()
+                        if not self.engine.store.one("SELECT 1 FROM telegram_updates WHERE status='pending' LIMIT 1"):break
+                for _ in range(40):
+                    with self.dispatch_lock:self.engine.dispatch(telegram_only=True)
+                    if not self.engine.store.one("SELECT 1 FROM outbox WHERE channel='telegram' AND status='pending' AND next_at<=? LIMIT 1",(self.engine.clock(),)):break
+            except Exception:
+                print("Telegram worker interrupted; check queue",flush=True)
+            with self.wake_lock:
+                if not self.wake.is_set():
+                    self.worker=None
+                    return
 
     def __call__(self,environ,start_response):
         status=200;result={};plain=False
@@ -40,7 +70,9 @@ class Application:
                         token=environ.get('HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN','')
                         if not s.telegram_secret or not hmac.compare_digest(token,s.telegram_secret):
                             status=401;result={'error':'invalid_telegram_secret'}
-                        else:result=self.engine.receive_telegram(json.loads(environ['wsgi.input'].read(length)))
+                        else:
+                            result=self.engine.receive_telegram(json.loads(environ['wsgi.input'].read(length)))
+                            self.notify_telegram()
                     elif path.startswith('/internal/'):
                         auth=environ.get('HTTP_AUTHORIZATION','')
                         if not s.internal_token or not hmac.compare_digest(auth,'Bearer '+s.internal_token):
@@ -164,4 +196,7 @@ def application(environ,start_response):
                     r=validate_rule(rule)
                     if not db.execute('SELECT 1 FROM rules WHERE id=?',(r['id'],)).fetchone():engine.upsert_rule(db,r)
             _instance=Application(engine)
+            if engine.s.telegram_token and engine.store.one("SELECT 1 FROM telegram_updates WHERE status='pending' LIMIT 1"):
+                _instance.notify_telegram()
     return _instance(environ,start_response)
+
