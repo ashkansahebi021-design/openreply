@@ -66,3 +66,14 @@ class PanelTests(unittest.TestCase):
   self.assertTrue(panel.advisor.process(e,panel.ROWS))
   self.assertIn('نمونه مشاوره',e.clients.request.call_args.args[1]['input'])
   self.assertIn('سهمیه',self.send('/stats تست',6)['text'])
+ def test_probe_once(self):
+  from unittest.mock import Mock
+  from app.clients import APIError
+  e=self.t.e
+  self.t.now=panel.datetime(2027,1,1,9,0,tzinfo=panel.TZ).timestamp()
+  e.s.openai_key='mock'
+  e.clients.request=Mock(side_effect=APIError('rate_limit'))
+  panel.advisor.diagnose(e)
+  panel.advisor.diagnose(e)
+  self.assertEqual(e.clients.request.call_count,1)
+  self.assertFalse(self.t.c.tg)

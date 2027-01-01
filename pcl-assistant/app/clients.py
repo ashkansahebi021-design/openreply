@@ -23,7 +23,10 @@ class Clients:
             except Exception:body={}
             code=body.get('error',{}).get('code') if isinstance(body.get('error'),dict) else None
             if url=='https://api.openai.com/v1/responses':
-                if code=='insufficient_quota':raise APIError('openai_insufficient_quota') from None
+                if code in ('insufficient_quota','billing_hard_limit_reached','billing_not_active'):raise APIError('openai_insufficient_quota') from None
+                if code=='unsupported_country_region_territory':raise APIError('region') from None
+                if e.code==400:raise APIError('bad_request') from None
+                if e.code>=500:raise APIError('provider_error') from None
                 if e.code==401:raise APIError('openai_authentication_failed') from None
                 if e.code==403:raise APIError('openai_permission_denied') from None
                 if e.code==404:raise APIError('openai_model_unavailable') from None
