@@ -14,11 +14,20 @@ TRACKS={
  '▶️ یوتیوب':'موضوع آموزش و نتیجه‌ای که اول ویدئو نشون می‌دی چیه؟',
  '📢 کانال تلگرام':'کدوم آموزش یا پرامپت رو برای کانال آماده کنیم؟',
  '🎙 2AA Record':'امروز روی بیت، ضبط وکال یا میکس کار کنیم؟ اسم ترک رو هم بنویس.'}
+FOLLOW={
+ '/story':('تعامل','دوست داری مخاطب چه جوابی بده یا بین کدوم گزینه‌ها رأی بده؟'),
+ '/reel':('پایان','بعد از اون شروع، آخر ریلز چه اتفاقی بیفته؟'),
+ '/slides':('مثال','کدوم مثال عملی رو روی اسلایدها نشون بدیم؟'),
+ '/ytplan':('مراحل','برای رسیدن به نتیجه، چه مراحلی رو جلوی دوربین اجرا می‌کنی؟'),
+ '/tgplan':('ضمیمه','چه فایل یا لینکی باید همراه پیام باشه؟'),
+ '/record':('خروجی','تا پایان جلسه چه خروجی‌ای می‌خوای؟ مثلاً دمو یا وکال خام')}
+DONE='✅ همین ایده کافیه'
 labels=list(TRACKS)
 ROWS[1:1]=[labels[i:i+2] for i in range(0,6,2)]
 CMDS.update(zip(labels,['/story','/reel','/slides','/ytplan','/tgplan','/record']))
 ROWS.append(['🗒 همه ایده‌های امروز'])
 CMDS[ROWS[-1][0]]='/ideas'
+CMDS[DONE]="/panel"
 PRIVATE=set(CMDS.values())|{'/panel','/card','/morning'}
 def day(now):return datetime.fromtimestamp(now,TZ)
 def setup(db):
@@ -41,6 +50,8 @@ def handle(p,db,text,update):
     waiting=setting(db,'idea')>now
     if waiting and not text.startswith('/') and text not in CMDS and text!=P and text not in sum(MAIN,[]) and text not in ('سلام','درود'):
         cmd='/idea';arg=text
+    follow=setting(db,'follow') if waiting and cmd=='/idea' and raw==text and not text.startswith('/') else 0
+    put(db,'follow',0)
     put(db,'idea',0)
     if cmd not in PRIVATE:return False
     db.execute('CREATE TABLE IF NOT EXISTS order_form(uid TEXT PRIMARY KEY,draft TEXT,expires REAL)')
@@ -62,12 +73,27 @@ def handle(p,db,text,update):
             return show(label+'\n'+TRACKS[label]+'\nتا پنج دقیقه در یک پیام تا ۶۰۰ حرف بنویس.',[[P]])
     if cmd=='/idea':
         if text==ROWS[0][1] or text.startswith('/idea'):track=0
+        if follow and track:
+            title,question=FOLLOW[CMDS[labels[track-1]]]
+            if len(arg)>200:
+                put(db,'follow',follow)
+                put(db,'idea',int(now+300))
+                return show('جواب رو تا ۲۰۰ حرف کوتاه کن. '+question,[[DONE],[P]])
+            row=db.execute('SELECT body FROM studio_ideas WHERE id=? AND day=?',(follow,str(d.date()))).fetchone()
+            if not row:return show('روز عوض شده. ایده قبلی ذخیره شده و پاسخت به اون اضافه نشد.')
+            body=row[0]+'\n'+title+' — '+arg
+            db.execute('UPDATE studio_ideas SET body=? WHERE id=?',(body,follow))
+            return show('✅ ایده تکمیل شد.\n'+body)
         put(db,'track',track)
         if not arg or len(arg)>600:
             put(db,'idea',int(now+300))
             return show('ایده امروزت رو تا پنج دقیقه دیگه در یک پیام متنی تا ۶۰۰ حرف بفرست. برای لغو /panel رو بزن.',[[P]])
         if track:arg=labels[track-1]+' | '+arg
-        db.execute('INSERT INTO studio_ideas(day,body) VALUES(?,?)',(str(d.date()),arg))
+        saved=db.execute('INSERT INTO studio_ideas(day,body) VALUES(?,?)',(str(d.date()),arg))
+        if track:
+            put(db,'follow',saved.lastrowid)
+            put(db,'idea',int(now+300))
+            return show('✅ ذخیره شد.\n'+arg+'\n\n'+FOLLOW[CMDS[labels[track-1]]][1]+'\nتا پنج دقیقه، حداکثر ۲۰۰ حرف. پاسخ اختیاریه.',[[DONE],[P]])
         return show('✅ ذخیره شد. برنامه امروز از سه ایده آخرت استفاده می‌کنه.\n'+plan(db,d))
     if cmd in ('/today','/dot'):
         return show(('دات، برای هر قالب متناسب با ایده‌اش پیش‌نویس آماده کن. برای ویدئو هوک و شات‌لیست بده. کار موسیقی 2AA Record را جدا از Persian AI برنامه‌ریزی کن. هیچ محتوا یا پیامی منتشر نکن و خرید انجام نده.\n' if cmd=='/dot' else '')+plan(db,d))
