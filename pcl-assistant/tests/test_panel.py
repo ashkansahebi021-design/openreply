@@ -29,3 +29,11 @@ class PanelTests(unittest.TestCase):
   self.t.drain();self.assertEqual(self.t.c.tg[-1][1]['chat_id'],'999')
   self.send('/morning off',1);self.t.now+=86400
   self.assertFalse(panel.tick(self.t.e))
+ def test_tracks(self):
+  for i,label in enumerate(panel.labels):
+   self.assertIn(label,self.send(label,10+i*2)['text'])
+   self.assertIn(label+' | نمونه',self.send('نمونه',11+i*2)['text'])
+  self.assertIn('2AA Record',self.send('/ideas',30)['text'])
+  self.assertIn('استوری',self.send('/ideas 2',31)['text'])
+  self.assertIn('مخصوص مدیر',self.send('/ideas',32,200)['text'])
+  self.assertIn('مخصوص مدیر',self.send('/record',33,200)['text'])

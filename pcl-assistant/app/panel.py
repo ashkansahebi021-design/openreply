@@ -7,6 +7,18 @@ TZ=timezone(timedelta(hours=3,minutes=30))
 P='🎛 پنل اشکان'
 ROWS=[['📅 برنامه امروز','💡 ثبت ایده'],['📩 درخواست‌ها','🩺 وضعیت ربات'],['📋 متن برای دات','👁 منوی مشتری']]
 CMDS=dict(zip(sum(ROWS,[]),['/today','/idea','/orders','/health','/dot','/preview']))
+TRACKS={
+ '📱 استوری':'امروز چه پشت‌صحنه یا نظرسنجی‌ای برای مخاطب داری؟',
+ '🎬 ریلز':'تو سه ثانیه اول چی ببینیم که مخاطب بمونه؟',
+ '🗂 پست اسلایدی':'مخاطب بعد از ورق زدن چه چیزی یاد بگیره؟',
+ '▶️ یوتیوب':'موضوع آموزش و نتیجه‌ای که اول ویدئو نشون می‌دی چیه؟',
+ '📢 کانال تلگرام':'کدوم آموزش یا پرامپت رو برای کانال آماده کنیم؟',
+ '🎙 2AA Record':'امروز روی بیت، ضبط وکال یا میکس کار کنیم؟ اسم ترک رو هم بنویس.'}
+labels=list(TRACKS)
+ROWS[1:1]=[labels[i:i+2] for i in range(0,6,2)]
+CMDS.update(zip(labels,['/story','/reel','/slides','/ytplan','/tgplan','/record']))
+ROWS.append(['🗒 همه ایده‌های امروز'])
+CMDS[ROWS[-1][0]]='/ideas'
 PRIVATE=set(CMDS.values())|{'/panel','/card','/morning'}
 def day(now):return datetime.fromtimestamp(now,TZ)
 def setup(db):
@@ -37,14 +49,28 @@ def handle(p,db,text,update):
         p.send(db,'public:desk:'+str(update),user,msg,buttons=rows)
         return True
     if cmd=='/preview':return show('پیش‌نمایش مشتری | ثبت آزمایشی برای مدیر اعلان نمی‌سازد.',MAIN+[[P]])
+    if cmd=='/ideas':
+        page=max(1,int(arg)) if re.fullmatch('[0-9]{1,5}',arg) else 1
+        items=list(db.execute('SELECT body FROM studio_ideas WHERE day=? ORDER BY id DESC LIMIT 5 OFFSET ?', (str(d.date()),4*(page-1))))
+        more=[['/ideas '+str(page+1)]] if len(items)>4 else []
+        return show('اشکان، ایده‌های امروز\n' + ('\n\n'.join(r[0] for r in items[:4]) or 'هنوز ایده‌ای ثبت نشده.'),more+[[P]])
+    track=setting(db,'track') if waiting and not text.startswith('/') else 0
+    for index,label in enumerate(labels,1):
+        if cmd==CMDS[label]:
+            put(db,'track',index)
+            put(db,'idea',int(now+300))
+            return show(label+'\n'+TRACKS[label]+'\nتا پنج دقیقه در یک پیام تا ۶۰۰ حرف بنویس.',[[P]])
     if cmd=='/idea':
+        if text==ROWS[0][1] or text.startswith('/idea'):track=0
+        put(db,'track',track)
         if not arg or len(arg)>600:
             put(db,'idea',int(now+300))
             return show('ایده امروزت رو تا پنج دقیقه دیگه در یک پیام متنی تا ۶۰۰ حرف بفرست. برای لغو /panel رو بزن.',[[P]])
+        if track:arg=labels[track-1]+' | '+arg
         db.execute('INSERT INTO studio_ideas(day,body) VALUES(?,?)',(str(d.date()),arg))
         return show('✅ ذخیره شد. برنامه امروز از سه ایده آخرت استفاده می‌کنه.\n'+plan(db,d))
     if cmd in ('/today','/dot'):
-        return show(('دات، برای Persian AI طبق این برنامه هوک، سناریوی فارسی نیما و سورن، شات‌لیست و پنج استوری پیوسته آماده کن. هیچ محتوا یا پیامی منتشر نکن و خرید انجام نده.\n' if cmd=='/dot' else '')+plan(db,d))
+        return show(('دات، برای هر قالب متناسب با ایده‌اش پیش‌نویس آماده کن. برای ویدئو هوک و شات‌لیست بده. کار موسیقی 2AA Record را جدا از Persian AI برنامه‌ریزی کن. هیچ محتوا یا پیامی منتشر نکن و خرید انجام نده.\n' if cmd=='/dot' else '')+plan(db,d))
     if cmd=='/morning' and arg in ('on','off'):put(db,'morning',int(arg=='on'))
     if cmd=='/card':
         t=db.execute("SELECT * FROM public_tickets WHERE id=? AND status IN ('pending','editing')",(arg,)).fetchone()
@@ -74,7 +100,7 @@ def tick(e):
     with e.store.transaction() as db:
         setup(db)
         if not setting(db,'morning',1) or db.execute('SELECT 1 FROM outbox WHERE id=?',(key,)).fetchone():return False
-        e.public.send(db,key,e.s.owner_id,'صبح بخیر اشکان 👋 امروز برای استودیو ایده‌ای داری؟ «ثبت ایده» رو بزن یا «برنامه امروز» رو ببین.',buttons=ROWS)
+        e.public.send(db,key,e.s.owner_id,'صبح بخیر اشکان 👋 برای استوری، ریلز، پست اسلایدی و یوتیوب چه ایده‌هایی داری؟ برای کانال و 2AA Record هم می‌تونی جدا برنامه بچینی. از دکمه‌ها شروع کن.',buttons=ROWS)
         return True
 def run(app):
     print('TG private desk ready',flush=True)
