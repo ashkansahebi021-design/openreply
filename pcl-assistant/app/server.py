@@ -1,6 +1,7 @@
 """WSGI ingress: signature verified on original bytes before JSON decoding."""
 import hmac
 import json
+from . import channel
 import threading
 from datetime import datetime,timezone
 from pathlib import Path
@@ -152,7 +153,7 @@ class Application:
             if bot.get('username')!=expected or not bot.get('is_bot'):
                 raise ValueError('unexpected_bot')
             e.clients.telegram('setWebhook',{'url':url+'/webhooks/telegram',
-                'secret_token':e.s.telegram_secret,'allowed_updates':['message','callback_query'],
+                'secret_token':e.s.telegram_secret,'allowed_updates':channel.UPDATES,
                 'drop_pending_updates':False})
             with e.store.transaction() as db:
                 e.queue(db,'telegram-commission:'+str(bot['id']),'telegram',{'method':'sendMessage','body':{
@@ -197,6 +198,8 @@ def application(environ,start_response):
                     if not db.execute('SELECT 1 FROM rules WHERE id=?',(r['id'],)).fetchone():engine.upsert_rule(db,r)
             print('TG public enabled',engine.s.public_telegram_enabled,'owner configured',bool(engine.s.owner_id),flush=True)
             _instance=Application(engine)
+            if engine.s.telegram_token and engine.s.telegram_secret:
+                threading.Thread(target=channel.verify,args=(engine,),daemon=True).start()
             if engine.s.telegram_token and engine.store.one("SELECT 1 FROM telegram_updates WHERE status='pending' LIMIT 1"):
                 _instance.notify_telegram()
     return _instance(environ,start_response)

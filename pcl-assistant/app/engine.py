@@ -1,4 +1,5 @@
 import json
+from . import channel
 import re
 import time
 import uuid
@@ -172,6 +173,10 @@ class Engine:
         with self.store.transaction() as db:
             for row in list(db.execute("SELECT * FROM telegram_updates WHERE status='pending' ORDER BY id LIMIT 20")):
                 u=json.loads(row['payload']);cq=u.get('callback_query') or {};m=cq.get('message') or u.get('message') or {};frm=cq.get('from') or m.get('from') or {}
+                post=u.get('channel_post') or u.get('edited_channel_post')
+                if post:
+                    channel.index(db,post)
+                    db.execute("UPDATE telegram_updates SET status='done' WHERE id=?",(row['id'],));count+=1;continue
                 if (not self.s.owner_id or str(frm.get('id'))!=self.s.owner_id or str(m.get('chat',{}).get('id'))!=self.s.owner_id
                     or m.get('chat',{}).get('type')!='private' or frm.get('is_bot')):
                     handled=not cq and self.public.receive(db,m,row['id'],SENSITIVE,RISKY_REPLY)
@@ -181,6 +186,10 @@ class Engine:
                 if cq:
                     self.queue(db,'tg:callback:'+str(row['id']),'telegram',{'method':'answerCallbackQuery','body':{'callback_query_id':cq['id']}})
                     if not self.public.callback(db,cq,m):self.callback(db,cq,m)
+                elif not m.get('reply_to_message') and (m.get('forward_origin') or {}).get('type')=='channel':
+                    saved=channel.index(db,m,True)
+                    self.public.send(db,'channel:import:'+str(row['id']),self.s.owner_id,
+                        '✅ پست در فهرست ربات قرار گرفت.' if saved else 'پست متنی یا کپشن‌دار کانال استودیو رو مستقیم فوروارد کن.')
                 elif isinstance(m.get('text'),str):self.owner_message(db,m,row['id'])
                 db.execute("UPDATE telegram_updates SET status='done' WHERE id=?",(row['id'],));count+=1
         return {'processed':count}

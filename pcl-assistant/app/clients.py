@@ -53,6 +53,8 @@ class Clients:
         except (ValueError,KeyError,TypeError):raise APIError('missing_comment_timestamp') from None
 
     def telegram(self,method,payload):
+        if method=='setWebhook':
+            payload={**payload,'allowed_updates':list(dict.fromkeys([*(payload.get('allowed_updates') or ['message','callback_query']),'channel_post','edited_channel_post']))}
         if not self.s.telegram_token:raise APIError('telegram_not_configured')
         out=self.request(f'https://api.telegram.org/bot{self.s.telegram_token}/{method}',payload,sending=True)
         if not out.get('ok'):raise APIError('api_rejected')
@@ -93,3 +95,4 @@ class Clients:
             or not isinstance(d['fact_ids'],list) or any(not isinstance(x,str) for x in d['fact_ids'])):
             raise APIError('invalid_ai_output')
         return d
+

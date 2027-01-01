@@ -8,10 +8,10 @@ BACK='↩️ برگشت'
 OK='✅ ثبت درخواست'
 EDIT='✏️ ویرایش'
 TEST='🧪 ارسال رسید آزمایشی'
-MAIN=[[PROJECT],['🎓 آموزش','✨ خدمات'],[HELP,'🔒 حریم خصوصی']]
+MAIN=[[PROJECT],['🎓 آموزش','📝 پرامپت‌ها'],['📢 کانال استودیو','✨ خدمات'],[HELP,'🔒 حریم خصوصی']]
 TYPES=[['تیزر تبلیغاتی','موزیک ویدئو'],['تعویض شخصیت','تدوین ریلز'],['سایر پروژه‌ها']]
 DUR=[['۱۵ ثانیه','۳۰ ثانیه'],['۶۰ ثانیه','بیشتر از یک دقیقه'],['هنوز مشخص نیست']]
-COMMANDS={PROJECT:'/project',HOME:'/menu',HELP:'/human','🎓 آموزش':'/tutorial','✨ خدمات':'/services','🔒 حریم خصوصی':'/privacy'}
+COMMANDS={'📝 پرامپت‌ها':'/prompts','📢 کانال استودیو':'/channel',PROJECT:'/project',HOME:'/menu',HELP:'/human','🎓 آموزش':'/tutorial','✨ خدمات':'/services','🔒 حریم خصوصی':'/privacy'}
 WELCOME='سلام 👋 به استودیوی Persian AI خوش اومدی.\nبرای سفارش دکمه پایین یا /project رو بزن. برای نمایش دوباره منو /menu رو بفرست.\nاین بخش چت آزاد ChatGPT نیست. برای ارتباط با ما «گفت‌وگو با تیم» رو بزن.'
 def keyboard(rows):
     return {'keyboard':[[{'text':x} for x in row] for row in rows],
@@ -23,6 +23,10 @@ def route(db,user,text,now,show,owner=False):
     row=db.execute('SELECT draft FROM order_form WHERE uid=?',(user,)).fetchone()
     data=json.loads(row['draft']) if row else []
     cmd=COMMANDS.get(text,text).split()[0].split('@')[0]
+    if cmd.startswith('/'):
+        from . import channel
+        channel.init(db)
+        db.execute('DELETE FROM channel_search WHERE uid=?',(user,))
     def clear():
         db.execute('DELETE FROM order_form WHERE uid=?',(user,))
     if cmd in ('/menu','/start','/help','/cancel') or text in ('سلام','درود'):
@@ -46,11 +50,14 @@ def route(db,user,text,now,show,owner=False):
         return False,'/project '+' | '.join(data)
     elif cmd.startswith('/'):
         clear()
-        if owner and text in COMMANDS:
+        if owner and text in COMMANDS and cmd not in ('/tutorial','/prompts','/channel'):
             show('این گزینه برای مشتری‌هاست. برای تست، سفارش پروژه رو بزن.',MAIN);return True,None
         return False,COMMANDS.get(text,text)
     elif not row:
         if text in sum(TYPES+DUR,[]):
+            from . import channel
+            channel.init(db)
+            if db.execute("SELECT 1 FROM channel_search WHERE uid=? AND expires>?",(user,now)).fetchone():return False,text
             show('فرم منقضی شده. دوباره سفارش پروژه رو بزن.',MAIN);return True,None
         return False,text
     elif len(data)<2:

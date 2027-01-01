@@ -1,5 +1,6 @@
 """Public PCL FAQ and inquiry channel. No model calls or owner permissions."""
 import json
+from . import channel
 import re
 import uuid
 from .events import normalize_text,keyword_matches
@@ -52,6 +53,7 @@ class PublicTelegram:
         if cmd=='/privacy':
             self.send(db,key,user,'برای پیگیری درخواست، شناسهٔ تلگرام، نام کاربری و پیام‌ها در سامانهٔ PCL ذخیره و با مدیر به اشتراک گذاشته می‌شوند. متن گفتگوها معمولاً تا ۳۰ روز نگهداری می‌شود؛ رسیدهای بدون متن برای جلوگیری از ارسال تکراری باقی می‌مانند. اطلاعات بانکی، رمز یا کلید API نفرست.');return True
         category=next((c for c,words in sensitive.items() if any(keyword_matches(text,w) for w in words)),None)
+        if not category and (text!='آموزش' or not db.execute("SELECT 1 FROM public_faqs WHERE keyword='آموزش' AND active=1").fetchone()) and channel.lookup(self,db,user,text,key):return True
         if not category and self.catalog.answer(db,user,text,key):return True
         pending=db.execute("SELECT * FROM public_tickets WHERE user_id=? AND status IN ('pending','editing','approved') ORDER BY updated DESC LIMIT 1",(user,)).fetchone()
         # Menu requests do not modify a pending commercial inquiry or its draft.
@@ -116,6 +118,7 @@ class PublicTelegram:
             t=db.execute("SELECT * FROM public_tickets WHERE edit_prompt_id=? AND status='editing'",(reply,)).fetchone()
             if t:
                 self.owner_reply(db,t['id'],text,update);return True
+        if not reply and channel.lookup(self,db,self.e.s.owner_id,text,'channel:owner:'+str(update),True):return True
         if (not text.startswith('/') or text=='/prompts') and self.catalog.answer(db,self.e.s.owner_id,text,'public:ownerprompt:'+str(update)):return True
         if text.split()[0].split('@')[0] in {'/start','/menu'} or normalize_text(text) in ('سلام','درود','hi','hello'):
             answer=WELCOME
