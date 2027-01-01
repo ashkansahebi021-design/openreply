@@ -48,3 +48,21 @@ class PanelTests(unittest.TestCase):
   self.send(panel.DONE,8)
   self.assertIn('پشت صحنه',self.send('/ideas',9)['text'])
   self.assertEqual(self.t.e.store.one('SELECT count(*) AS n FROM studio_ideas')['n'],2)
+ def test_advisor(self):
+  from unittest.mock import Mock
+  e=self.t.e
+  e.s.openai_key='mock'
+  e.s.ai_daily_limit=2
+  e.clients.request=Mock(return_value={'status':'completed','output':[{'content':[{'type':'output_text','text':'نمونه مشاوره'}]}]})
+  self.assertIn('مخصوص مدیر',self.send('/coach',1,200)['text'])
+  self.send('/idea ویدیو',2)
+  self.assertIn('OpenAI',self.send('/coach',3)['text'])
+  self.assertIn('جریانه',self.send('/pick',4)['text'])
+  self.assertTrue(panel.advisor.process(e,panel.ROWS))
+  self.t.drain()
+  self.assertEqual(self.t.c.tg[-1][1]['chat_id'],'999')
+  self.assertEqual(e.clients.request.call_args.args[1]['input'],'ویدیو')
+  self.send('/ask کوتاه کن',5)
+  self.assertTrue(panel.advisor.process(e,panel.ROWS))
+  self.assertIn('نمونه مشاوره',e.clients.request.call_args.args[1]['input'])
+  self.assertIn('سهمیه',self.send('/stats تست',6)['text'])

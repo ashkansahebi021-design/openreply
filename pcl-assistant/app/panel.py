@@ -1,7 +1,7 @@
 """Private studio desk. Only called after private owner authentication."""
 from datetime import datetime,timezone,timedelta
 import re,time
-from . import channel
+from . import channel,advisor
 from .menu import MAIN
 TZ=timezone(timedelta(hours=3,minutes=30))
 P='🎛 پنل اشکان'
@@ -28,6 +28,8 @@ CMDS.update(zip(labels,['/story','/reel','/slides','/ytplan','/tgplan','/record'
 ROWS.append(['🗒 همه ایده‌های امروز'])
 CMDS[ROWS[-1][0]]='/ideas'
 CMDS[DONE]="/panel"
+ROWS.extend([list(advisor.buttons)[:2],list(advisor.buttons)[2:]])
+CMDS.update(advisor.buttons)
 PRIVATE=set(CMDS.values())|{'/panel','/card','/morning'}
 def day(now):return datetime.fromtimestamp(now,TZ)
 def setup(db):
@@ -59,6 +61,8 @@ def handle(p,db,text,update):
     def show(msg,rows=ROWS):
         p.send(db,'public:desk:'+str(update),user,msg,buttons=rows)
         return True
+    if cmd in advisor.tasks:
+        return show(advisor.enqueue(p.e,db,cmd,arg,str(update),str(d.date())))
     if cmd=='/preview':return show('پیش‌نمایش مشتری | ثبت آزمایشی برای مدیر اعلان نمی‌سازد.',MAIN+[[P]])
     if cmd=='/ideas':
         page=max(1,int(arg)) if re.fullmatch('[0-9]{1,5}',arg) else 1
@@ -118,7 +122,7 @@ def handle(p,db,text,update):
     summary='درخواست‌های باز: '+str(count("SELECT count(*) FROM public_tickets WHERE status IN ('pending','editing','approved')"))
     if cmd=='/health':
         return show(summary+'\nپست‌های فهرست‌شده: '+str(count('SELECT count(*) FROM channel_items'))+'\nاعلان‌های باز بدون رسید: '+str(count("SELECT count(*) FROM public_tickets WHERE status='pending' AND notice_id IS NULL"))+'\nارسال‌های تلگرام در صف: '+str(count("SELECT count(*) FROM outbox WHERE channel='telegram' AND status='pending'"))+'\nارسال ناموفق یا نامشخص تلگرام: '+str(count("SELECT count(*) FROM outbox WHERE channel='telegram' AND status IN ('failed','unknown_delivery')")))
-    return show('اشکان، امروز چه ایده‌ای داری؟\n'+summary+'\n'+('پیام صبح ساعت ۹ تهران فعاله. توقف با /morning off' if setting(db,'morning',1) else 'پیام صبح خاموشه. فعال‌سازی با /morning on')+'\nمتن دات برای کپی دستی آماده می‌شه.')
+    return show('اشکان، امروز چه ایده‌ای داری؟\n'+summary+'\n'+('پیام صبح ساعت ۹ تهران فعاله. توقف با /morning off' if setting(db,'morning',1) else 'پیام صبح خاموشه. فعال‌سازی با /morning on')+'\nتحلیل ایده، آخرین ایده و انتخاب امروز، شش ایده اخیر امروز رو به OpenAI می‌فرسته. هر تحلیل یک درخواست از سهمیه API مصرف می‌کنه.')
 def tick(e):
     d=day(e.clock())
     if d.hour!=9:return False
@@ -129,6 +133,8 @@ def tick(e):
         e.public.send(db,key,e.s.owner_id,'صبح بخیر اشکان 👋 برای استوری، ریلز، پست اسلایدی و یوتیوب چه ایده‌هایی داری؟ برای کانال و 2AA Record هم می‌تونی جدا برنامه بچینی. از دکمه‌ها شروع کن.',buttons=ROWS)
         return True
 def run(app):
+    import threading
+    threading.Thread(target=advisor.run,args=(app,ROWS),daemon=True).start()
     print('TG private desk ready',flush=True)
     while True:
         try:
