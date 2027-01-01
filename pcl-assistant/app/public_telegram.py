@@ -1,6 +1,6 @@
 """Public PCL FAQ and inquiry channel. No model calls or owner permissions."""
 import json
-from . import channel
+from . import channel,panel
 import re
 import uuid
 from .events import normalize_text,keyword_matches
@@ -12,12 +12,13 @@ SERVICES='تمرکز Persian AI آموزش کاربردی AI و اجرای پر�
 SERVICE_COMMANDS={'/services','/about'}
 SERVICE_PHRASES={'خدمات','درباره ما','خدمات شما چیست','چه خدماتی دارید'}
 MENUS={'/start','/help','/menu'}
-OWNER_COMMANDS={'/status','/pause','/resume','/rules','/rule','/lead','/prompt','/on','/off','/public','/tgfaq','/tgfaqs','/tgreply'}
+OWNER_COMMANDS=panel.PRIVATE|{'/status','/pause','/resume','/rules','/rule','/lead','/prompt','/on','/off','/public','/tgfaq','/tgfaqs','/tgreply'}
 
 class PublicTelegram:
     def __init__(self,engine):self.e=engine;self.catalog=PromptCatalog(self)
 
     def send(self,db,key,user,text,buttons=None,**extra):
+        if user==self.e.s.owner_id and (buttons is None or buttons==MAIN):buttons=MAIN+[[panel.P]]
         self.e.queue(db,key,'telegram',{'method':'sendMessage','body':{'chat_id':user,'text':text,'reply_markup':keyboard(buttons or MAIN)},**extra})
 
     def receive(self,db,m,update_id,sensitive,risky_reply):
@@ -110,6 +111,7 @@ class PublicTelegram:
     def owner_message(self,db,m,update):
         reply=m.get('reply_to_message',{}).get('message_id');text=m['text'].strip()
         if not text:return False
+        if not reply and panel.handle(self,db,text,update):return True
         if not reply:
             handled,_=route(db,self.e.s.owner_id,text,self.e.clock(),
                 lambda msg,rows:self.send(db,'preview:'+str(update),self.e.s.owner_id,msg,buttons=rows),True)

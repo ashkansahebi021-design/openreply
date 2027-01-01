@@ -1,7 +1,7 @@
 """WSGI ingress: signature verified on original bytes before JSON decoding."""
 import hmac
 import json
-from . import channel
+from . import channel,panel
 import threading
 from datetime import datetime,timezone
 from pathlib import Path
@@ -200,6 +200,7 @@ def application(environ,start_response):
             _instance=Application(engine)
             if engine.s.telegram_token and engine.s.telegram_secret:
                 threading.Thread(target=channel.verify,args=(engine,),daemon=True).start()
+                if engine.s.owner_id:threading.Thread(target=panel.run,args=(_instance,),daemon=True).start()
             if engine.s.telegram_token and engine.store.one("SELECT 1 FROM telegram_updates WHERE status='pending' LIMIT 1"):
                 _instance.notify_telegram()
     return _instance(environ,start_response)

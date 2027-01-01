@@ -1,0 +1,31 @@
+import unittest
+import test_public_telegram as tg
+from app import panel
+
+class PanelTests(unittest.TestCase):
+ def setUp(self):
+  self.t=tg.PublicTelegramTests();self.t.setUp();self.addCleanup(self.t.doCleanups)
+ def send(self,text,i,user=999):
+  self.t.message(text,i,user);self.t.drain()
+  return self.t.c.tg[-1][1]
+ def test_access(self):
+  self.assertIn('مخصوص مدیر',self.send('/panel',1,200)['text'])
+  self.assertNotIn(panel.P,str(self.send('/start',2,200)))
+  self.assertIn(panel.P,str(self.send('/start',3)))
+  self.assertIn('اشکان',self.send('/panel',4)['text'])
+  self.send('💡 ثبت ایده',5);self.send('قهوه نیما',6)
+  self.assertIn('قهوه نیما',self.send('/dot',7)['text'])
+  self.assertIn('فهرست',self.send('/health',8)['text'])
+ def test_recover(self):
+  self.send('/project example',1,200);t=self.t.ticket()
+  self.assertIn(t['id'],str(self.send('/orders',2)))
+  card=self.send('/card '+t['id'],3)
+  self.assertEqual(card['chat_id'],'999');self.assertIn('pubreply',str(card))
+  self.assertEqual(self.t.ticket()['version'],t['version']+1)
+  self.assertEqual(len([b for _,b in self.t.c.tg if b['chat_id']=='200']),1)
+ def test_timer(self):
+  self.t.now=panel.datetime(2027,1,2,9,0,tzinfo=panel.TZ).timestamp()
+  self.assertTrue(panel.tick(self.t.e));self.assertFalse(panel.tick(self.t.e))
+  self.t.drain();self.assertEqual(self.t.c.tg[-1][1]['chat_id'],'999')
+  self.send('/morning off',1);self.t.now+=86400
+  self.assertFalse(panel.tick(self.t.e))
